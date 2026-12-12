@@ -3,6 +3,7 @@ from pathlib import Path
 from urllib.parse import parse_qsl, urlencode
 import aiohttp
 from aiohttp import web
+import rooms
 
 TOKEN = os.environ["BOT_TOKEN"]
 API = os.getenv("API_BASE", "https://api.telegram.org/bot").rstrip("/")
@@ -31,10 +32,10 @@ def auth(init):
 def sign(uid, name, exp):
     return hmac.new(TOKEN.encode(), f"link|{uid}|{exp}|{name}".encode(), hashlib.sha256).hexdigest()
 
-def link(user):
+def link(user, path="/"):
     uid, name = user["id"], user.get("first_name", "Игрок")[:32]
     exp = int(time.time()) + 30 * 86400
-    return f"{URL}/?" + urlencode({"u": uid, "n": name, "e": exp, "s": sign(uid, name, exp)})
+    return f"{URL}{path}?" + urlencode({"u": uid, "n": name, "e": exp, "s": sign(uid, name, exp)})
 
 def auth_link(query):
     try:
@@ -126,6 +127,11 @@ async def api(req):
             return web.json_response({"error": "Отправь боту /start и нажми новую кнопку «Играть»"}, status=401)
         uid, act = user["id"], req.match_info["act"]
         name = user.get("first_name", "Игрок")[:32]
+        if act.startswith("chess_"):
+            try:
+                return web.json_response(rooms.handle(uid, name, act, body))
+            except rooms.Oops as e:
+                return web.json_response({"error": str(e)}, status=400)
         g = games.get(uid)
         if act == "top":
             return web.json_response({"top": await top(body.get("level"))})
@@ -184,12 +190,13 @@ async def poll():
                     offset = u["update_id"] + 1
                     msg = u.get("message")
                     if msg and msg["chat"]["type"] == "private":
-                        button = {"text": "Играть", "web_app": {"url": link(msg["from"])}}
+                        button = {"text": "💣 Сапёр", "web_app": {"url": link(msg["from"])}}
+                        chess_button = {"text": "♞ Шахматы", "web_app": {"url": link(msg["from"], "/chess")}}
                         try:
                             await call(s, "sendMessage", chat_id=msg["chat"]["id"],
-                                       text=f"💣 Сапёр. Открой поле и не подорвись.\n\n🆔 Твой ID: <code>{msg['from']['id']}</code>",
+                                       text=f"🎮 Выбирай игру: сапёр или шахматы с другом.\n\n🆔 Твой ID: <code>{msg['from']['id']}</code>",
                                        parse_mode="HTML",
-                                       reply_markup={"inline_keyboard": [[button]]})
+                                       reply_markup={"inline_keyboard": [[button], [chess_button]]})
                         except RuntimeError as e:
                             log.warning("%s", e)
                         try:
@@ -222,8 +229,11 @@ if DSN:
 async def index(_):
     return web.FileResponse(Path(__file__).with_name("index.html"), headers={"Cache-Control": "no-cache"})
 
+async def chess_page(_):
+    return web.FileResponse(Path(__file__).with_name("chess.html"), headers={"Cache-Control": "no-cache"})
+
 app = web.Application()
-app.add_routes([web.get("/", index), web.post("/api/{act}", api)])
+app.add_routes([web.get("/", index), web.get("/chess", chess_page), web.post("/api/{act}", api)])
 app.cleanup_ctx.append(lifecycle)
 if __name__ == "__main__":
     web.run_app(app, port=int(os.getenv("PORT", 8080)))
