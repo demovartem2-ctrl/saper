@@ -1,0 +1,158 @@
+<!doctype html><html lang="ru"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
+<title>Сапёр</title>
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<link href="https://fonts.googleapis.com/css2?family=Unbounded:wght@500;800&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#18251c;--panel:#243528;--grass:#86a95a;--dark:#5d7d3d;--sand:#e4d5ad;--flag:#ff6a2b;--text:#f3efdf}
+*{box-sizing:border-box;margin:0;-webkit-tap-highlight-color:transparent;user-select:none;-webkit-user-select:none}
+body{background:var(--bg);color:var(--text);font:15px system-ui,sans-serif;padding:16px 10px calc(24px + env(safe-area-inset-bottom));max-width:480px;margin:auto}
+h1,h2,button,.num{font-family:Unbounded,system-ui,sans-serif}
+h1{font-size:44px;margin:28px 0 6px}h2{font-size:20px}
+button{border:0;border-radius:12px;background:var(--panel);color:var(--text);padding:14px;font-size:14px;font-weight:500;cursor:pointer}
+button:active{transform:scale(.97)}
+.list{display:grid;gap:10px;margin-top:22px}
+.lv{display:flex;justify-content:space-between;text-align:left;background:var(--grass);color:var(--bg);padding:20px 16px;border-bottom:5px solid var(--dark)}
+.lv small{font:13px system-ui}
+.row{display:flex;gap:8px;align-items:center;justify-content:space-between;margin-bottom:12px}
+.row>*{flex:1;text-align:center}
+#board{display:grid;gap:2px;touch-action:pan-y}
+.c{aspect-ratio:1;border-radius:5px;background:var(--grass);box-shadow:inset 0 -3px var(--dark);display:grid;place-items:center;font:800 min(4.2vw,19px) Unbounded,system-ui;cursor:pointer}
+.c:nth-child(odd){filter:brightness(1.07)}
+.c.o{background:var(--sand);box-shadow:none}
+.c.boom{background:var(--flag)}
+.n1{color:#1d5fbf}.n2{color:#2f7d32}.n3{color:#c62828}.n4{color:#6a1b9a}.n5{color:#8d4004}.n6{color:#00727a}.n7,.n8{color:#222}
+#mode.on{background:var(--flag)}
+li{display:flex;justify-content:space-between;gap:10px;background:var(--panel);padding:12px;border-radius:10px;user-select:text}
+ul{list-style:none;padding:0;display:grid;gap:6px}
+p{line-height:1.5;margin-top:10px}
+#msg{text-align:center;min-height:24px;margin:12px 0}
+[hidden]{display:none!important}
+</style></head><body>
+
+<section id="menu">
+ <h1>Сапёр</h1><p>Выбери поле. Первый ход всегда безопасный.</p>
+ <div class="list">
+  <button class="lv" data-new="easy">Новичок <small>9×9, 10 мин</small></button>
+  <button class="lv" data-new="mid">Боец <small>10×14, 25 мин</small></button>
+  <button class="lv" data-new="hard">Эксперт <small>12×18, 45 мин</small></button>
+  <button id="resume" hidden>Продолжить игру</button>
+  <div class="row"><button data-go="top">Рекорды</button><button data-go="stats">Статистика</button><button data-go="rules">Правила</button></div>
+ </div>
+</section>
+
+<section id="game" hidden>
+ <div class="row"><button data-go="menu">Меню</button><div class="num">🚩 <span id="left"></span></div><div class="num">⏱ <span id="time">0</span></div></div>
+ <div id="board"></div>
+ <p id="msg"></p>
+ <div class="row"><button id="mode">⛏ Копать</button><button id="again">Заново</button></div>
+</section>
+
+<section id="page" hidden>
+ <div class="row"><button data-go="menu">Меню</button><h2 id="title"></h2></div>
+ <div class="row" id="tabs"><button data-top="easy">Новичок</button><button data-top="mid">Боец</button><button data-top="hard">Эксперт</button></div>
+ <ul id="content"></ul>
+</section>
+
+<script>
+const tg=window.Telegram?.WebApp, $=id=>document.getElementById(id);
+const NAMES={easy:'Новичок',mid:'Боец',hard:'Эксперт'};
+let g=null,flags=new Set(),flagMode=false,busy=false,startAt=0,press=null;
+tg?.ready();tg?.expand();
+if(tg?.isVersionAtLeast('7.7'))tg.disableVerticalSwipes();
+const buzz=t=>{if(tg?.isVersionAtLeast('6.1'))t==='tap'?tg.HapticFeedback.impactOccurred('medium'):tg.HapticFeedback.notificationOccurred(t)};
+
+async function api(act,data={}){
+ const c=new AbortController(),t=setTimeout(()=>c.abort(),60000);
+ try{
+  const r=await fetch('/api/'+act,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({init:tg?.initData||'',...data}),signal:c.signal});
+  const j=await r.json();
+  if(!r.ok)throw Error(j.error);
+  return j;
+ }finally{clearTimeout(t)}
+}
+const fail=e=>{const t=e.name==='Error'?e.message:'Нет связи с сервером, попробуй ещё раз';tg?.isVersionAtLeast('6.2')?tg.showAlert(t):alert(t)};
+function show(id){for(const s of ['menu','game','page'])$(s).hidden=s!==id;$('resume').hidden=!(g&&g.status==='play');scrollTo(0,0)}
+
+async function send(act,data){
+ if(busy)return;busy=true;
+ try{
+  const before=g?.status;
+  const next=(await api(act,data)).game;
+  if(act==='new')flags=new Set();
+  g=next;
+  if(g){startAt=Date.now()-g.ms;for(const i in g.open)flags.delete(+i)}
+  if(act==='new')show('game');
+  draw();
+  if(before==='play'&&g?.status!=='play')buzz(g.status==='win'?'success':'error');
+ }catch(e){fail(e)}finally{busy=false}
+}
+
+function draw(){
+ if(!g)return;
+ const b=$('board'),n=g.w*g.h,mines=new Set(g.mines);
+ if(b.children.length!==n)b.replaceChildren(...Array.from({length:n},()=>document.createElement('div')));
+ b.style.gridTemplateColumns=`repeat(${g.w},1fr)`;
+ [...b.children].forEach((c,i)=>{
+  const v=g.open[i];let cls='c',txt='';
+  if(v!==undefined){cls+=' o n'+v;txt=v||''}
+  else if(g.status==='lose'&&mines.has(i)){txt='💣';if(i===g.boom)cls+=' boom'}
+  else if(flags.has(i)||(g.status==='win'&&mines.has(i)))txt='🚩';
+  c.className=cls;c.textContent=txt;c.dataset.i=i;
+ });
+ $('left').textContent=g.status==='win'?0:g.m-flags.size;
+ $('msg').textContent=g.status==='win'?`Поле разминировано за ${(g.ms/1000).toFixed(1)} с 🎉`:g.status==='lose'?'Подрыв! Жми «Заново»':'Долгое нажатие ставит флаг';
+ tick();
+}
+function tick(){if(g)$('time').textContent=Math.floor((g.status!=='play'?g.ms:Object.keys(g.open).length?Date.now()-startAt:0)/1000)}
+setInterval(tick,500);
+
+function flag(i){if(g.open[i]!==undefined)return;flags.has(i)?flags.delete(i):flags.add(i);buzz('tap');draw()}
+function tap(i){
+ if(g.open[i]!==undefined){if(g.open[i])send('chord',{i,flags:[...flags]})}
+ else if(flagMode)flag(i);
+ else if(!flags.has(i))send('open',{i});
+}
+const cancel=()=>{if(press){clearTimeout(press.t);press=null}};
+$('board').addEventListener('pointerdown',e=>{
+ const c=e.target.closest('.c');cancel();
+ if(!c||busy||g.status!=='play')return;
+ const i=+c.dataset.i;
+ if(e.button===2)return flag(i);
+ if(e.button!==0)return;
+ press={i,x:e.clientX,y:e.clientY,t:setTimeout(()=>{press=null;flag(i)},350)};
+});
+addEventListener('pointermove',e=>{if(press&&Math.hypot(e.clientX-press.x,e.clientY-press.y)>10)cancel()});
+addEventListener('pointerup',()=>{if(press){const i=press.i;cancel();tap(i)}});
+addEventListener('pointercancel',cancel);
+addEventListener('contextmenu',e=>e.preventDefault());
+
+let pageReq=0;
+async function page(kind,level='easy'){
+ const id=++pageReq,list=$('content');
+ show('page');$('tabs').hidden=kind!=='top';
+ $('title').textContent={top:'Рекорды',stats:'Статистика',rules:'Правила'}[kind];
+ const row=(a,b='')=>{const li=document.createElement('li');for(const t of [a,b]){const s=document.createElement('span');s.textContent=t;li.append(s)}return li};
+ const sec=ms=>ms?(ms/1000).toFixed(1)+' с':'—';
+ if(kind==='rules')return list.replaceChildren(...['Открой все клетки без мин.','Цифра показывает, сколько мин рядом.','Долгое нажатие или режим флага отмечает мину.','Нажми на цифру с нужным числом флагов, чтобы открыть соседей.'].map(t=>row(t)));
+ list.replaceChildren(row('Загрузка…'));
+ for(const b of $('tabs').children)b.style.background=b.dataset.top===level?'var(--dark)':'';
+ try{
+  const r=await api(kind,{level});
+  if(id!==pageReq)return;
+  const rows=kind==='top'?r.top.map(([n,ms],k)=>row(`${k+1}. ${n}`,sec(ms))):Object.keys(NAMES).map(k=>{const [a,w,b]=r.stats[k]||[0,0,null];return row(`${NAMES[k]}: ${w} побед из ${a}`,sec(b))});
+  list.replaceChildren(...(rows.length?rows:[row('Пока пусто. Выиграй и займи первое место.')]));
+ }catch(e){if(id===pageReq)list.replaceChildren(row(e.name==='Error'?e.message:'Нет связи с сервером'))}
+}
+
+document.addEventListener('click',e=>{
+ const d=e.target.closest('button')?.dataset;if(!d)return;
+ if(d.new)send('new',{level:d.new});
+ if(d.go){pageReq++;d.go==='menu'?show('menu'):page(d.go)}
+ if(d.top)page('top',d.top);
+});
+$('resume').onclick=()=>{show('game');draw()};
+$('again').onclick=()=>g&&send('new',{level:g.level});
+$('mode').onclick=()=>{flagMode=!flagMode;$('mode').textContent=flagMode?'🚩 Ставить флаг':'⛏ Копать';$('mode').classList.toggle('on',flagMode)};
+send('state').then(()=>show('menu'));
+</script></body></html>
