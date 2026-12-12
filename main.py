@@ -1,6 +1,6 @@
 import asyncio, hashlib, hmac, json, logging, os, random, time
 from pathlib import Path
-from urllib.parse import parse_qsl
+from urllib.parse import parse_qsl, urlencode
 import aiohttp
 from aiohttp import web
 
@@ -25,6 +25,26 @@ def auth(init):
             return None
         return json.loads(data["user"])
     except (KeyError, ValueError, TypeError):
+        return None
+
+# Подпись в ссылке кнопки: не зависит от того, передаёт ли клиент initData
+def sign(uid, name, exp):
+    return hmac.new(TOKEN.encode(), f"link|{uid}|{exp}|{name}".encode(), hashlib.sha256).hexdigest()
+
+def link(user):
+    uid, name = user["id"], user.get("first_name", "Игрок")[:32]
+    exp = int(time.time()) + 30 * 86400
+    return f"{URL}/?" + urlencode({"u": uid, "n": name, "e": exp, "s": sign(uid, name, exp)})
+
+def auth_link(query):
+    try:
+        d = dict(parse_qsl(query.lstrip("?")))
+        uid, exp = int(d["u"]), int(d["e"])
+        name = d.get("n", "")
+        if exp < time.time() or not hmac.compare_digest(sign(uid, name, exp).encode(), d["s"].encode()):
+            return None
+        return {"id": uid, "first_name": name or "Игрок"}
+    except (KeyError, ValueError):
         return None
 
 def near(g, i):
@@ -101,9 +121,9 @@ async def stats(uid):
 async def api(req):
     try:
         body = await req.json()
-        user = auth(body.get("init", ""))
+        user = auth(body.get("init", "")) or auth_link(body.get("link", ""))
         if not user:
-            return web.json_response({"error": "Открой игру заново через бота"}, status=401)
+            return web.json_response({"error": "Отправь боту /start и нажми новую кнопку «Играть»"}, status=401)
         uid, act = user["id"], req.match_info["act"]
         name = user.get("first_name", "Игрок")[:32]
         g = games.get(uid)
@@ -149,7 +169,6 @@ async def call(s, method, **data):
         return res["result"]
 
 async def poll():
-    button = {"text": "Играть", "web_app": {"url": URL}}
     async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=40)) as s:
         offset, ready = 0, False
         while True:
@@ -157,7 +176,7 @@ async def poll():
                 if not ready:
                     await call(s, "deleteWebhook")
                     try:
-                        await call(s, "setChatMenuButton", menu_button={"type": "web_app", **button})
+                        await call(s, "setChatMenuButton", menu_button={"type": "default"})
                     except RuntimeError as e:
                         log.warning("%s", e)
                     ready = True
@@ -165,10 +184,16 @@ async def poll():
                     offset = u["update_id"] + 1
                     msg = u.get("message")
                     if msg and msg["chat"]["type"] == "private":
+                        button = {"text": "Играть", "web_app": {"url": link(msg["from"])}}
                         try:
                             await call(s, "sendMessage", chat_id=msg["chat"]["id"],
                                        text="💣 Сапёр. Открой поле и не подорвись.",
                                        reply_markup={"inline_keyboard": [[button]]})
+                        except RuntimeError as e:
+                            log.warning("%s", e)
+                        try:
+                            await call(s, "setChatMenuButton", chat_id=msg["chat"]["id"],
+                                       menu_button={"type": "web_app", **button})
                         except RuntimeError as e:
                             log.warning("%s", e)
             except asyncio.CancelledError:
