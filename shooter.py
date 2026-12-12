@@ -208,8 +208,8 @@ def pick(value, allowed, default):
     return value if value in allowed else default
 
 def handler(auth):
-    async def handle(req):
-        ws = web.WebSocketResponse(heartbeat=20, max_msg_size=4096)
+    async def handle(req, ws=None):
+        ws = ws or web.WebSocketResponse(heartbeat=20, max_msg_size=4096)
         await ws.prepare(req)
         room = me = None
         try:
@@ -218,6 +218,7 @@ def handler(auth):
                 await send(ws, {"t": "err", "text": "Отправь боту /start и открой игру заново"})
                 return ws
             uid, name = user["id"], user.get("first_name", "Игрок")[:20]
+            await send(ws, {"t": "hi"})
             async for msg in ws:
                 d = msg.json()
                 t = d.get("t")
@@ -304,3 +305,60 @@ def handler(auth):
                 me["in"] = IDLE
         return ws
     return handle
+
+# Запасной канал через обычные запросы: если WebSocket у клиента не проходит
+sessions = {}
+
+class Message:
+    def __init__(self, data):
+        self.data = data
+
+    def json(self):
+        return self.data
+
+class Link:
+    def __init__(self, hello):
+        self.hello, self.inbox, self.out, self.seen = hello, asyncio.Queue(), [], time.time()
+
+    def __bool__(self):
+        return True
+
+    async def prepare(self, req):
+        pass
+
+    async def receive_json(self, timeout=None):
+        return self.hello
+
+    async def send_json(self, data):
+        if data["t"] == "s":
+            self.out = [m for m in self.out if m["t"] != "s"]
+        self.out = self.out[-40:] + [data]
+
+    async def __aiter__(self):
+        while time.time() - self.seen < 10:
+            try:
+                yield Message(await asyncio.wait_for(self.inbox.get(), 2))
+            except asyncio.TimeoutError:
+                pass
+
+def poller(auth):
+    handle = handler(auth)
+
+    async def poll(req):
+        try:
+            body = await req.json()
+            sid, msgs = str(body["sid"])[:40], list(body["msgs"])[:60]
+            link = sessions.get(sid)
+            if not link:
+                link = sessions[sid] = Link(dict(body["hello"]))
+                link.task = asyncio.create_task(handle(req, link))
+                link.task.add_done_callback(lambda _: sessions.pop(sid, None))
+        except (KeyError, ValueError, TypeError):
+            return web.json_response({"in": []}, status=400)
+        link.seen = time.time()
+        for m in msgs:
+            link.inbox.put_nowait(m)
+        await asyncio.sleep(0.04)
+        out, link.out = link.out, []
+        return web.json_response({"in": out})
+    return poll
