@@ -58,21 +58,42 @@ function place(){
 addEventListener('resize',place);
 function screen(game){$('game').hidden=!game;$('lobby').hidden=game;place()}
 const note=t=>{$('net').textContent=$('toast').textContent=t};
-const out=m=>{if(ws?.readyState===1)ws.send(JSON.stringify(m));else if(m.t==='create'||m.t==='join'){pending=m;note('Подключаюсь, игра начнётся сама…')}};
+let alive=false,useHttp=false,guard=0;
+const out=m=>{if(alive&&ws.readyState===1)ws.send(JSON.stringify(m));else if(m.t==='create'||m.t==='join'){pending=m;note('Подключаюсь, игра начнётся сама…')}};
 // pointerup срабатывает и вторым пальцем, пока первый держит стик (click так не умеет)
 const tap=(el,fn)=>{el.onpointerup=ev=>{ev.preventDefault();fn()}};
 function connect(){
- ws=new WebSocket(location.origin.replace('http','ws')+'/ws');
- ws.onopen=()=>{$('net').textContent='';out({init:tg?.initData||'',link:location.search});if(pending){out(pending);pending=null}else out({t:'resume'})};
+ alive=false;ws=useHttp?pollSocket():new WebSocket(location.origin.replace('http','ws')+'/ws');
+ clearTimeout(guard);if(!useHttp)guard=setTimeout(()=>{if(alive)return;useHttp=true;ws.onopen=ws.onmessage=ws.onclose=null;ws.close();connect()},4000);
+ ws.onopen=()=>{$('net').textContent='';ws.send(JSON.stringify({init:tg?.initData||'',link:location.search}))};
  ws.onmessage=e=>{const d=JSON.parse(e.data);
+  if(d.t==='hi'){alive=true;last='';$('net').textContent='';if(pending){out(pending);pending=null}else out({t:'resume'});return}
   if(d.t==='err')return note(d.text);
   if(d.t==='chatlog'){$('log').replaceChildren();return d.log.forEach(say)}
   if(d.t==='chat'){say(d.m);$('toast').textContent=d.m.join(': ');clearTimeout(toastT);toastT=setTimeout(()=>$('toast').textContent='',4000);return}
   if(d.t==='end'){playing=false;screen(false);return note('Соперник вышел')}
   if(d.code===gone)return;clearTimeout(wait);$('net').textContent='';S=d;if(!playing){playing=true;editing=false;$('edit').hidden=true;screen(true)}draw()};
- ws.onclose=()=>{$('net').textContent='Нет связи с сервером, переподключаюсь…';$('toast').textContent=$('net').textContent;setTimeout(connect,1500)};
+ ws.onclose=()=>{alive=false;$('net').textContent='Нет связи с сервером, переподключаюсь…';$('toast').textContent=$('net').textContent;setTimeout(connect,1500)};
 }
 const text=(e,t)=>{if(e.textContent!==t)e.textContent=t};
+function pollSocket(){
+ const sid=Date.now().toString(36)+Math.random().toString(36).slice(2),q=[];let hello=null,dead=false;
+ const nap=ms=>new Promise(r=>setTimeout(r,ms));
+ const s={readyState:1,send(m){const d=JSON.parse(m);if(hello)q.push(d);else hello=d},close(){dead=true}};
+ setTimeout(async()=>{
+  s.onopen();
+  while(!dead){
+   const msgs=q.splice(0),c=new AbortController(),t=setTimeout(()=>c.abort(),15000);
+   try{
+    const r=await fetch('/poll',{method:'POST',headers:{'Content-Type':'application/json'},signal:c.signal,body:JSON.stringify({sid,hello,msgs})});
+    if(!r.ok)throw Error(r.status);
+    for(const d of (await r.json()).in)s.onmessage?.({data:JSON.stringify(d)});
+   }catch(e){q.unshift(...msgs);note('Нет связи с сервером ('+e.message+')');await nap(1500)}
+   clearTimeout(t);await nap(30);
+  }
+ });
+ return s;
+}
 function draw(){
  g.fillStyle='#1b2333';g.fillRect(0,0,800,450);
  g.fillStyle='#5b6b8c';for(const w of S.walls)g.fillRect(...w);
