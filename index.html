@@ -65,7 +65,7 @@ const buzz=t=>{if(tg?.isVersionAtLeast('6.1'))t==='tap'?tg.HapticFeedback.impact
 async function api(act,data={}){
  const c=new AbortController(),t=setTimeout(()=>c.abort(),60000);
  try{
-  const r=await fetch('/api/'+act,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({init:tg?.initData||'',...data}),signal:c.signal});
+  const r=await fetch('/api/'+act,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({init:tg?.initData||'',link:location.search,...data}),signal:c.signal});
   const j=await r.json();
   if(!r.ok)throw Error(j.error);
   return j;
