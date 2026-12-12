@@ -7,13 +7,14 @@ body{background:#10141c;color:#eef;font:15px system-ui;text-align:center}
 #lobby{max-width:420px;margin:auto;padding:16px}
 button,select,input[type=text]{min-height:44px;border:0;border-radius:10px;background:#27324a;color:#fff;font:600 15px system-ui;padding:8px 14px;width:100%;margin-top:8px}
 button:active{filter:brightness(1.5)}
-#game{position:fixed;inset:0;touch-action:none;background:#10141c}
-canvas{position:absolute;inset:0;margin:auto}
+#game{position:fixed;inset:0;background:#10141c}
+canvas{position:absolute;inset:0;margin:auto;touch-action:none}
 #hud{position:absolute;top:4px;left:0;right:0;pointer-events:none;text-shadow:0 1px 3px #000}
 .ctl{position:absolute;translate:-50% -50%;border-radius:50%;background:#fff3;border:2px solid #fff8;touch-action:none;display:grid;place-items:center}
 .ctl i{position:absolute;width:40%;height:40%;border-radius:50%;background:#fffa;pointer-events:none}
-.top{position:absolute;top:36px;width:auto;margin:0}
-#edit{position:absolute;bottom:0;left:25%;right:25%;background:#000c;padding:8px;border-radius:12px}
+.sel{outline:4px solid #ff9f1c}#net{color:#ffb84d;min-height:20px;margin-top:8px}#shop{grid-template-columns:1fr 1fr;gap:4px}#shop:not([hidden]){display:grid}
+.top{touch-action:none;min-width:56px;min-height:52px;z-index:2;position:absolute;top:36px;width:auto;margin:0}
+#edit{z-index:4;position:absolute;top:0;left:25%;right:25%;background:#000c;padding:8px;border-radius:12px}
 #edit input{width:100%}
 .on{background:#ff9f1c99}
 .panel{position:absolute;top:86px;left:8px;width:min(300px,60%);max-height:calc(100% - 96px);overflow:auto;background:#000d;padding:8px;border-radius:12px;z-index:3;touch-action:pan-y}
@@ -29,47 +30,53 @@ canvas{position:absolute;inset:0;margin:auto}
 <p style="margin-top:12px">Играть с ботом</p><button data-bot="easy">🤖 Лёгкий</button><button data-bot="mid">🤖 Средний</button><button data-bot="hard">🤖 Сложный</button>
 <button id="create">Создать игру с другом</button>
 <input type="text" id="code" inputmode="numeric" maxlength="4" placeholder="Код от друга"><button id="join">Войти по коду</button>
+<div id="net">Подключение…</div>
 <button id="layout">⚙️ Раскладка кнопок</button></div>
 <div id="game" hidden><canvas id="cv" width="800" height="450"></canvas><div id="hud"></div>
 <div class="ctl" id="move"><i></i></div><div class="ctl" id="aim"><i></i></div><div class="ctl" id="reload">⟳</div><div class="ctl" id="fire">🔥</div><div class="ctl" id="crouch">🧎</div><div class="ctl" id="scope">🎯</div><div class="ctl" id="sprint">🏃</div><div class="ctl" id="swap">🔁</div>
-<button class="top" id="chatbtn" style="left:100px">💬</button><button class="top" id="shopbtn" style="left:170px">🛒</button>
+<button class="top" id="chatbtn" style="left:110px">💬</button><button class="top" id="shopbtn" style="left:180px">🛒</button>
 <div class="panel" id="shop" hidden></div>
 <div class="panel" id="chat" hidden><div id="log"></div><input type="text" id="text" maxlength="100" placeholder="Сообщение"><button id="say">Отправить</button></div>
 <div id="toast"></div>
 <button class="top" id="exit" style="left:8px">Выйти</button><button class="top" id="wh" style="right:8px" hidden></button>
-<div id="edit" hidden>Перетаскивай кнопки<br>Размер<input type="range" id="size" min="60" max="180">Прозрачность<input type="range" id="alpha" min="20" max="100"><button id="reset">Сбросить</button><button id="done">Готово</button></div></div>
+<div id="edit" hidden>Перетаскивай кнопки<br><b id="which">Нажми на кнопку</b><br>Её размер<input type="range" id="size" min="40" max="320">Прозрачность<input type="range" id="alpha" min="20" max="100"><button id="reset">Сбросить</button><button id="done">Готово</button></div></div>
 <script>
 const tg=window.Telegram?.WebApp,$=id=>document.getElementById(id),cv=$('cv'),g=cv.getContext('2d');
 tg?.ready();tg?.expand();
 if(tg?.isVersionAtLeast('7.7'))tg.disableVerticalSwipes();
-const DEF={move:[14,74],aim:[86,74],reload:[72,54],fire:[93,48],crouch:[75,88],scope:[93,28],sprint:[27,88],swap:[62,88],size:120,alpha:70};
+const DEF={move:[14,74],aim:[86,74],reload:[72,54],fire:[93,48],crouch:[75,88],scope:[93,28],sprint:[27,88],swap:[62,88],s:{move:160,aim:160,reload:76,fire:104,crouch:76,scope:76,sprint:76,swap:76},alpha:70};
 let L=structuredClone(DEF);try{Object.assign(L,JSON.parse(localStorage.getItem('layout')))}catch{}
-let ws,S=null,editing=false,playing=false,input=[0,0,0,0],hits=0,toastT=0,last='',gone='';
+L.s={...DEF.s,...L.s};
+let pending=null,wait=0,sel=null,ws,S=null,editing=false,playing=false,input=[0,0,0,0],hits=0,toastT=0,last='',gone='';
 const IDS=['move','aim','reload','fire','crouch','scope','sprint','swap'],on={r:false,f:false,s:false,c:false,z:false},KEY={reload:'r',fire:'f',sprint:'s',crouch:'c',scope:'z'};
 const save=()=>{try{localStorage.setItem('layout',JSON.stringify(L))}catch{}};
 function place(){
- for(const k of IDS){const e=$(k),s=k==='move'||k==='aim'?L.size:L.size*.55;e.style.cssText=`left:${L[k][0]}%;top:${L[k][1]}%;width:${s}px;height:${s}px;opacity:${L.alpha/100}`}
- $('size').value=L.size;$('alpha').value=L.alpha;
+ for(const k of IDS){const e=$(k),s=L.s[k];e.classList.toggle('sel',editing&&sel===k);e.style.cssText=`left:${L[k][0]}%;top:${L[k][1]}%;width:${s}px;height:${s}px;opacity:${L.alpha/100}`}
+ if(sel)$('size').value=L.s[sel];$('alpha').value=L.alpha;
  const f=Math.min(innerWidth/800,innerHeight/450);cv.style.width=800*f+'px';cv.style.height=450*f+'px';
 }
 addEventListener('resize',place);
 function screen(game){$('game').hidden=!game;$('lobby').hidden=game;place()}
-const out=m=>{if(ws?.readyState===1)ws.send(JSON.stringify(m))};
+const note=t=>{$('net').textContent=$('toast').textContent=t};
+const out=m=>{if(ws?.readyState===1)ws.send(JSON.stringify(m));else if(m.t==='create'||m.t==='join'){pending=m;note('Подключаюсь, игра начнётся сама…')}};
+// pointerup срабатывает и вторым пальцем, пока первый держит стик (click так не умеет)
+const tap=(el,fn)=>{el.onpointerup=ev=>{ev.preventDefault();fn()}};
 function connect(){
  ws=new WebSocket(location.origin.replace('http','ws')+'/ws');
- ws.onopen=()=>{out({init:tg?.initData||'',link:location.search});out({t:'resume'})};
+ ws.onopen=()=>{$('net').textContent='';out({init:tg?.initData||'',link:location.search});if(pending){out(pending);pending=null}else out({t:'resume'})};
  ws.onmessage=e=>{const d=JSON.parse(e.data);
-  if(d.t==='err')return alert(d.text);
+  if(d.t==='err')return note(d.text);
   if(d.t==='chatlog'){$('log').replaceChildren();return d.log.forEach(say)}
   if(d.t==='chat'){say(d.m);$('toast').textContent=d.m.join(': ');clearTimeout(toastT);toastT=setTimeout(()=>$('toast').textContent='',4000);return}
-  if(d.t==='end'){playing=false;screen(false);return alert('Соперник вышел')}
-  if(d.code===gone)return;S=d;if(!playing){playing=true;editing=false;$('edit').hidden=true;screen(true)}draw()};
- ws.onclose=()=>setTimeout(connect,1500);
+  if(d.t==='end'){playing=false;screen(false);return note('Соперник вышел')}
+  if(d.code===gone)return;clearTimeout(wait);$('net').textContent='';S=d;if(!playing){playing=true;editing=false;$('edit').hidden=true;screen(true)}draw()};
+ ws.onclose=()=>{$('net').textContent='Нет связи с сервером, переподключаюсь…';$('toast').textContent=$('net').textContent;setTimeout(connect,1500)};
 }
+const text=(e,t)=>{if(e.textContent!==t)e.textContent=t};
 function draw(){
  g.fillStyle='#1b2333';g.fillRect(0,0,800,450);
  g.fillStyle='#5b6b8c';for(const w of S.walls)g.fillRect(...w);
- $('wh').hidden=!S.admin;$('wh').textContent=S.wh?'👁 Сквозь стены: вкл':'👁 Сквозь стены: выкл';
+ $('wh').hidden=!S.admin;text($('wh'),S.wh?'👁 Стены: вкл':'👁 Стены: выкл');
  if(S.waiting){$('hud').textContent=`Код комнаты: ${S.code}. Ждём друга (до ${S.rounds} побед)`;return}
  const z=on.z?(S.me.gun==='sniper'?2:1.4):1;
  g.setTransform(z,0,0,z,-Math.max(0,Math.min(800-800/z,S.me.x-400/z))*z,-Math.max(0,Math.min(450-450/z,S.me.y-225/z))*z);
@@ -78,7 +85,7 @@ function draw(){
  if(S.hits>hits&&tg?.isVersionAtLeast('6.1'))tg.HapticFeedback.impactOccurred('heavy');
  if(S.hits!==hits){const t=S.hits>hits;hits=S.hits;if(t){$('toast').textContent='✖ Попадание';clearTimeout(toastT);toastT=setTimeout(()=>$('toast').textContent='',500)}}
  $('shopbtn').hidden=!S.buy;if(!S.buy)$('shop').hidden=true;
- for(const b of $('shop').children){const k=b.dataset.g,own=S.own.includes(k);b.textContent=`${NAMES[k][0]} ${own?(S.me.gun===k?'✓':'есть'):NAMES[k][1]+'$'}`;b.disabled=!own&&S.money<NAMES[k][1];b.style.opacity=b.disabled?.4:1}
+ for(const b of $('shop').children){const k=b.dataset.g,own=S.own.includes(k);text(b,`${NAMES[k][0]} ${own?(S.me.gun===k?'✓':'есть'):NAMES[k][1]+'$'}`);b.disabled=!own&&S.money<NAMES[k][1];b.style.opacity=b.disabled?.4:1}
  const man=(p,c)=>{g.fillStyle=c;g.beginPath();g.arc(p.x,p.y,p.c?10:14,0,7);g.fill();g.strokeStyle='#fff';g.lineWidth=5;g.beginPath();g.moveTo(p.x,p.y);g.lineTo(p.x+Math.cos(p.a)*24,p.y+Math.sin(p.a)*24);g.stroke();g.fillStyle='#000';g.fillRect(p.x-18,p.y-26,36,5);g.fillStyle='#4f8';g.fillRect(p.x-18,p.y-26,36*p.hp/S.maxhp,5)};
  man(S.me,'#3d8bff');if(S.foe)man(S.foe,'#ff4d5e');
  g.fillStyle='#ffd23f';for(const [x,y] of S.bullets){g.beginPath();g.arc(x,y,3,0,7);g.fill()}
@@ -90,7 +97,7 @@ function push(){if(!playing)return;const m=JSON.stringify({t:'in',v:input.map(v=
 for(const id of IDS){
  const e=$(id);let p=null;
  const set=ev=>{
-  if(editing){L[id]=[Math.max(5,Math.min(95,ev.clientX/innerWidth*100)),Math.max(10,Math.min(90,ev.clientY/innerHeight*100))];return place()}
+  if(editing){if(ev.type==='pointerdown'){sel=id;$('which').textContent=e.textContent.trim()||(id==='move'?'Стик ходьбы':'Стик прицела')}L[id]=[Math.max(5,Math.min(95,ev.clientX/innerWidth*100)),Math.max(10,Math.min(90,ev.clientY/innerHeight*100))];return place()}
   if(id!=='move'&&id!=='aim'){
    if(ev.type!=='pointerdown')return;
    const k=KEY[id];if(!k)return out({t:'swap'});
@@ -106,22 +113,29 @@ for(const id of IDS){
  e.onpointerup=e.onpointercancel=e.onlostpointercapture=up;
 }
 setInterval(push,33);
-const create=bot=>out({t:'create',bot,rounds:+$('rounds').value,hp:+$('hp').value,money:+$('money').value,map:+$('map').value});
+const zones=new Map();
+$('game').addEventListener('pointerdown',e=>{if(editing||(e.target!==cv&&e.target!==$('game')))return;
+ zones.set(e.pointerId,{x:e.clientX,y:e.clientY,i:e.clientX<innerWidth/2?0:2});$('game').setPointerCapture(e.pointerId)});
+$('game').addEventListener('pointermove',e=>{const z=zones.get(e.pointerId);if(!z)return;
+ let x=(e.clientX-z.x)/60,y=(e.clientY-z.y)/60;const n=Math.max(1,Math.hypot(x,y));input.splice(z.i,2,x/n,y/n)});
+for(const t of ['pointerup','pointercancel'])$('game').addEventListener(t,e=>{const z=zones.get(e.pointerId);if(z){zones.delete(e.pointerId);input.splice(z.i,2,0,0);push()}});
+addEventListener('contextmenu',e=>e.preventDefault());
+const create=bot=>(note('Создаю игру…'),clearTimeout(wait),wait=setTimeout(()=>{if(!playing)note('Сервер не отвечает. Проверь, что на Render статус Live, и открой игру заново')},8000),out)({t:'create',bot,rounds:+$('rounds').value,hp:+$('hp').value,money:+$('money').value,map:+$('map').value});
 $('create').onclick=()=>create();
 for(const b of document.querySelectorAll('[data-bot]'))b.onclick=()=>create(b.dataset.bot);
 $('join').onclick=()=>out({t:'join',code:$('code').value.trim()});
-$('exit').onclick=()=>{out({t:'leave'});gone=S?.code;playing=false;screen(false)};
-$('wh').onclick=()=>out({t:'wh',on:!S.wh});
+tap($('exit'),()=>{out({t:'leave'});gone=S?.code;playing=false;screen(false)});
+tap($('wh'),()=>out({t:'wh',on:!S.wh}));
 $('layout').onclick=()=>{editing=true;screen(true);$('edit').hidden=false;$('hud').textContent='';g.clearRect(0,0,800,450)};
 $('done').onclick=()=>{editing=false;$('edit').hidden=true;save();screen(false)};
-$('reset').onclick=()=>{L=structuredClone(DEF);save();place()};
-$('size').oninput=e=>{L.size=+e.target.value;place()};$('alpha').oninput=e=>{L.alpha=+e.target.value;place()};
+$('reset').onclick=()=>{L=structuredClone(DEF);sel=null;save();place()};
+$('size').oninput=e=>{if(sel){L.s[sel]=+e.target.value;place();save()}};$('alpha').oninput=e=>{L.alpha=+e.target.value;place()};
 const NAMES={pistol:['Пистолет',0],smg:['ПП',800],shotgun:['Дробовик',1200],rifle:['Автомат',1800],sniper:['Снайперка',2500]};
-$('shop').replaceChildren(...Object.keys(NAMES).map(k=>{const b=document.createElement('button');b.dataset.g=k;b.onclick=()=>out({t:'buy',g:k});return b}));
+$('shop').replaceChildren(...Object.keys(NAMES).map(k=>{const b=document.createElement('button');b.dataset.g=k;tap(b,()=>out({t:'buy',g:k}));return b}));
 function say(m){const p=document.createElement('p');p.textContent=m.join(': ');$('log').append(p);$('log').scrollTop=1e9}
-$('chatbtn').onclick=()=>{$('shop').hidden=true;$('chat').hidden=!$('chat').hidden};
-$('shopbtn').onclick=()=>{$('chat').hidden=true;$('shop').hidden=!$('shop').hidden};
-$('say').onclick=()=>{out({t:'chat',text:$('text').value});$('text').value=''};
-$('text').onkeydown=e=>{if(e.key==='Enter')$('say').onclick()};
+tap($('chatbtn'),()=>{$('shop').hidden=true;$('chat').hidden=!$('chat').hidden});
+tap($('shopbtn'),()=>{$('chat').hidden=true;$('shop').hidden=!$('shop').hidden});
+tap($('say'),()=>{out({t:'chat',text:$('text').value});$('text').value=''});
+$('text').onkeydown=e=>{if(e.key==='Enter')out({t:'chat',text:$('text').value}),$('text').value=''};
 connect();
 </script></body></html>
