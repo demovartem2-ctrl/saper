@@ -4,25 +4,41 @@
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
 <link href="https://fonts.googleapis.com/css2?family=Unbounded:wght@500;800&display=swap" rel="stylesheet">
 <style>
-:root{--bg:#18251c;--panel:#243528;--grass:#86a95a;--dark:#5d7d3d;--sand:#e4d5ad;--flag:#ff6a2b;--text:#f3efdf}
+:root{--bg:#18251c;--panel:#243528;--grass:#86a95a;--dark:#5d7d3d;--sand:#e4d5ad;--flag:#ff6a2b;--text:#f3efdf;--sh:3px;--r:5px;--hue:0deg}
 *{box-sizing:border-box;margin:0;-webkit-tap-highlight-color:transparent;user-select:none;-webkit-user-select:none}
 body{background:var(--bg);color:var(--text);font:15px system-ui,sans-serif;padding:16px 10px calc(24px + env(safe-area-inset-bottom));max-width:480px;margin:auto}
 h1,h2,button,.num{font-family:Unbounded,system-ui,sans-serif}
 h1{font-size:44px;margin:28px 0 6px}h2{font-size:20px}
-button{border:0;border-radius:12px;background:var(--panel);color:var(--text);padding:14px;font-size:14px;font-weight:500;cursor:pointer}
-button:active{transform:scale(.97)}
+button{touch-action:manipulation;box-shadow:inset 0 calc(var(--sh)*-1) #0004;min-height:48px;transition:transform .08s,filter .08s;border:0;border-radius:12px;background:var(--panel);color:var(--text);padding:14px;font-size:14px;font-weight:500;cursor:pointer}
+button:active{transform:scale(.95);filter:brightness(1.25)}
 .list{display:grid;gap:10px;margin-top:22px}
-.lv{display:flex;justify-content:space-between;text-align:left;background:var(--grass);color:var(--bg);padding:20px 16px;border-bottom:5px solid var(--dark)}
+.lv{display:flex;justify-content:space-between;text-align:left;background:var(--grass);color:var(--bg);padding:20px 16px;filter:hue-rotate(var(--hue))}
 .lv small{font:13px system-ui}
 .row{display:flex;gap:8px;align-items:center;justify-content:space-between;margin-bottom:12px}
 .row>*{flex:1;text-align:center}
 #board{display:grid;gap:2px;touch-action:pan-y}
-.c{aspect-ratio:1;border-radius:5px;background:var(--grass);box-shadow:inset 0 -3px var(--dark);display:grid;place-items:center;font:800 min(4.2vw,19px) Unbounded,system-ui;cursor:pointer}
+.c{aspect-ratio:1;position:relative;border-radius:var(--r);background:var(--grass);box-shadow:inset 0 calc(var(--sh)*-1) #0005;display:grid;place-items:center;font:800 min(4.2vw,19px) Unbounded,system-ui;cursor:pointer}
 .c:nth-child(odd){filter:brightness(1.07)}
 .c.o{background:var(--sand);box-shadow:none}
 .c.boom{background:var(--flag)}
 .n1{color:#1d5fbf}.n2{color:#2f7d32}.n3{color:#c62828}.n4{color:#6a1b9a}.n5{color:#8d4004}.n6{color:#00727a}.n7,.n8{color:#222}
 #mode.on{background:var(--flag)}
+#board{filter:hue-rotate(var(--hue))}
+.c:active{transform:scale(.88);filter:brightness(1.3)}.c.wait{filter:brightness(1.5)}
+.c.mine::after{content:"";position:absolute;inset:6%;background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M19 11q2-8 8-5' fill='none' stroke='%23a87b45' stroke-width='2'/%3E%3Crect x='15' y='7' width='8' height='7' rx='1' fill='%23444' transform='rotate(35 19 10)'/%3E%3Ccircle cx='14' cy='19' r='11' fill='%23181818'/%3E%3Ccircle cx='10' cy='15' r='3' fill='%23fff' opacity='.55'/%3E%3Cpath d='M27 1l1 4 4 1-4 2-1 4-2-4-4-1 4-2z' fill='%23ffc933'/%3E%3C/svg%3E") center/contain no-repeat;animation:pop .35s backwards;animation-delay:inherit}
+.c.boom{animation:pulse .5s 4}
+.shake{animation:shake .6s}
+@keyframes pop{from{transform:scale(0)}60%{transform:scale(1.35)}}
+@keyframes pulse{50%{box-shadow:0 0 18px 8px #ffc933;z-index:2}}
+@keyframes shake{20%,60%{translate:-9px 4px}40%,80%{translate:9px -4px}}
+#over{position:fixed;inset:0;background:#000a;display:grid;place-items:center;padding:24px;z-index:5}
+#card{background:var(--panel);border-radius:22px;padding:24px;text-align:center;width:min(100%,340px);animation:pop .35s}
+#card h2{font-size:28px}#card .row{margin:18px 0 0}#card button{background:var(--bg)}
+.sp{position:fixed;width:10px;height:10px;border-radius:50%;pointer-events:none;z-index:4}
+label{display:flex;justify-content:space-between;align-items:center;gap:12px;background:var(--panel);padding:10px 12px;border-radius:10px;margin-top:6px}
+input[type=color]{width:56px;height:36px;border:0;background:none}input[type=range]{width:55%;accent-color:var(--flag)}
+.chips{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:8px}.chips button{flex:1}
+@media(prefers-reduced-motion:reduce){*{animation:none!important}}
 li{display:flex;justify-content:space-between;gap:10px;background:var(--panel);padding:12px;border-radius:10px;user-select:text}
 ul{list-style:none;padding:0;display:grid;gap:6px}
 p{line-height:1.5;margin-top:10px}
@@ -38,6 +54,8 @@ p{line-height:1.5;margin-top:10px}
   <button class="lv" data-new="hard">Эксперт <small>12×18, 45 мин</small></button>
   <button id="resume" hidden>Продолжить игру</button>
   <div class="row"><button data-go="top">Рекорды</button><button data-go="stats">Статистика</button><button data-go="rules">Правила</button></div>
+  <button id="theme">🎨 Оформление</button>
+  <button id="uid" hidden></button>
  </div>
 </section>
 
@@ -54,10 +72,16 @@ p{line-height:1.5;margin-top:10px}
  <ul id="content"></ul>
 </section>
 
+<section id="set" hidden>
+ <div class="row"><button data-go="menu">Меню</button><h2>Оформление</h2></div>
+ <div class="chips" id="presets"></div><div id="opts"></div>
+</section>
+<div id="over" hidden><div id="card"><h2 id="ot"></h2><p id="op"></p><div class="row"><button id="look">Смотреть поле</button><button id="retry">Ещё раз</button></div></div></div>
+
 <script>
 const tg=window.Telegram?.WebApp, $=id=>document.getElementById(id);
 const NAMES={easy:'Новичок',mid:'Боец',hard:'Эксперт'};
-let g=null,flags=new Set(),flagMode=false,busy=false,startAt=0,press=null;
+let g=null,flags=new Set(),flagMode=false,queue=Promise.resolve(),overT=0,startAt=0,press=null;
 tg?.ready();tg?.expand();
 if(tg?.isVersionAtLeast('7.7'))tg.disableVerticalSwipes();
 const buzz=t=>{if(tg?.isVersionAtLeast('6.1'))t==='tap'?tg.HapticFeedback.impactOccurred('medium'):tg.HapticFeedback.notificationOccurred(t)};
@@ -72,20 +96,37 @@ async function api(act,data={}){
  }finally{clearTimeout(t)}
 }
 const fail=e=>{const t=e.name==='Error'?e.message:'Нет связи с сервером, попробуй ещё раз';tg?.isVersionAtLeast('6.2')?tg.showAlert(t):alert(t)};
-function show(id){for(const s of ['menu','game','page'])$(s).hidden=s!==id;$('resume').hidden=!(g&&g.status==='play');scrollTo(0,0)}
+function show(id){hideOver();for(const s of ['menu','game','page','set'])$(s).hidden=s!==id;$('resume').hidden=!(g&&g.status==='play');scrollTo(0,0)}
 
 async function send(act,data){
- if(busy)return;busy=true;
- try{
+ return queue=queue.then(async()=>{try{
   const before=g?.status;
-  const next=(await api(act,data)).game;
+  const res=await api(act,data),next=res.game;
+  if(res.id){$('uid').textContent='🆔 '+res.id;$('uid').dataset.id=res.id;$('uid').hidden=false}
   if(act==='new')flags=new Set();
   g=next;
   if(g){startAt=Date.now()-g.ms;for(const i in g.open)flags.delete(+i)}
   if(act==='new')show('game');
   draw();
-  if(before==='play'&&g?.status!=='play')buzz(g.status==='win'?'success':'error');
- }catch(e){fail(e)}finally{busy=false}
+  if(before==='play'&&g&&g.status!=='play'&&act!=='new')finish();
+ }catch(e){draw();fail(e)}})
+}
+function hideOver(){clearTimeout(overT);$('over').hidden=true;$('board').classList.remove('shake')}
+function finish(){
+ const win=g.status==='win';buzz(win?'success':'error');
+ const b=$('board'),r=(win?b:b.children[g.boom]).getBoundingClientRect();
+ if(!win)b.classList.add('shake');
+ if(!matchMedia('(prefers-reduced-motion:reduce)').matches)for(let k=0;k<36;k++){
+  const p=document.createElement('i'),a=Math.random()*6.3,d=60+Math.random()*180;
+  p.className='sp';p.style.cssText=`left:${r.x+r.width/2}px;top:${r.y+r.height/2}px;background:${(win?['#ffc933','#6fd36f','#5ab0ff']:['#ffc933','#ff6a2b','#e53935','#777'])[k%(win?3:4)]}`;
+  document.body.append(p);
+  p.animate([{transform:'none'},{transform:`translate(${Math.cos(a)*d}px,${Math.sin(a)*d}px) scale(0)`}],{duration:600+Math.random()*500,easing:'ease-out'}).onfinish=()=>p.remove();
+ }
+ overT=setTimeout(()=>{
+  $('ot').textContent=win?'🏆 Победа!':'💥 БУМ!';
+  $('op').textContent=(win?'Поле разминировано':'Ты подорвался на мине')+`. Время: ${(g.ms/1000).toFixed(1)} с, открыто клеток: ${Object.keys(g.open).length} из ${g.w*g.h-g.m}.`;
+  $('over').hidden=false;
+ },1000);
 }
 
 function draw(){
@@ -96,9 +137,10 @@ function draw(){
  [...b.children].forEach((c,i)=>{
   const v=g.open[i];let cls='c',txt='';
   if(v!==undefined){cls+=' o n'+v;txt=v||''}
-  else if(g.status==='lose'&&mines.has(i)){txt='💣';if(i===g.boom)cls+=' boom'}
+  else if(g.status==='lose'&&mines.has(i)){cls+=' mine';if(i===g.boom)cls+=' boom'}
   else if(flags.has(i)||(g.status==='win'&&mines.has(i)))txt='🚩';
   c.className=cls;c.textContent=txt;c.dataset.i=i;
+  c.style.animationDelay=cls.includes('mine')&&i!==g.boom?Math.min(800,Math.hypot(i%g.w-g.boom%g.w,(i/g.w|0)-(g.boom/g.w|0))*70)+'ms':'';
  });
  $('left').textContent=g.status==='win'?0:g.m-flags.size;
  $('msg').textContent=g.status==='win'?`Поле разминировано за ${(g.ms/1000).toFixed(1)} с 🎉`:g.status==='lose'?'Подрыв! Жми «Заново»':'Долгое нажатие ставит флаг';
@@ -111,18 +153,18 @@ function flag(i){if(g.open[i]!==undefined)return;flags.has(i)?flags.delete(i):fl
 function tap(i){
  if(g.open[i]!==undefined){if(g.open[i])send('chord',{i,flags:[...flags]})}
  else if(flagMode)flag(i);
- else if(!flags.has(i))send('open',{i});
+ else if(!flags.has(i)){$('board').children[i].classList.add('wait');send('open',{i})}
 }
 const cancel=()=>{if(press){clearTimeout(press.t);press=null}};
 $('board').addEventListener('pointerdown',e=>{
  const c=e.target.closest('.c');cancel();
- if(!c||busy||g.status!=='play')return;
+ if(!c||g?.status!=='play')return;
  const i=+c.dataset.i;
  if(e.button===2)return flag(i);
  if(e.button!==0)return;
- press={i,x:e.clientX,y:e.clientY,t:setTimeout(()=>{press=null;flag(i)},350)};
+ press={i,x:e.clientX,y:e.clientY,t:setTimeout(()=>{press=null;flag(i)},300)};
 });
-addEventListener('pointermove',e=>{if(press&&Math.hypot(e.clientX-press.x,e.clientY-press.y)>10)cancel()});
+addEventListener('pointermove',e=>{if(press&&Math.hypot(e.clientX-press.x,e.clientY-press.y)>14)cancel()});
 addEventListener('pointerup',()=>{if(press){const i=press.i;cancel();tap(i)}});
 addEventListener('pointercancel',cancel);
 addEventListener('contextmenu',e=>e.preventDefault());
@@ -136,7 +178,7 @@ async function page(kind,level='easy'){
  const sec=ms=>ms?(ms/1000).toFixed(1)+' с':'—';
  if(kind==='rules')return list.replaceChildren(...['Открой все клетки без мин.','Цифра показывает, сколько мин рядом.','Долгое нажатие или режим флага отмечает мину.','Нажми на цифру с нужным числом флагов, чтобы открыть соседей.'].map(t=>row(t)));
  list.replaceChildren(row('Загрузка…'));
- for(const b of $('tabs').children)b.style.background=b.dataset.top===level?'var(--dark)':'';
+ for(const b of $('tabs').children)b.style.background=b.dataset.top===level?'var(--flag)':'';
  try{
   const r=await api(kind,{level});
   if(id!==pageReq)return;
@@ -152,7 +194,31 @@ document.addEventListener('click',e=>{
  if(d.top)page('top',d.top);
 });
 $('resume').onclick=()=>{show('game');draw()};
-$('again').onclick=()=>g&&send('new',{level:g.level});
+$('again').onclick=()=>g&&!hideOver()&&send('new',{level:g.level});
 $('mode').onclick=()=>{flagMode=!flagMode;$('mode').textContent=flagMode?'🚩 Ставить флаг':'⛏ Копать';$('mode').classList.toggle('on',flagMode)};
+const PRESETS={'Поле':['#18251c','#243528','#86a95a','#e4d5ad','#ff6a2b','#f3efdf'],'Ночь':['#0d1117','#1c2433','#4a6fa5','#cfd8e6','#ff5c7a','#eef2ff'],'Неон':['#12081f','#27123f','#a14bff','#e9dcff','#00d9a6','#ffffff'],'Розовый':['#2a1220','#44203a','#ff85b3','#ffe3ee','#ffb000','#fff0f6'],'Светлый':['#eef1e8','#d5ddc8','#7fa650','#fffaf0','#ff6a2b','#1d2a1f']};
+const KEYS=['bg','panel','grass','sand','flag','text'],LABELS=['Фон','Кнопки меню','Закрытые клетки','Открытые клетки','Флаг и акцент','Текст'];
+const RANGES=[['sh','Тени',0,8,'px'],['r','Скругление клеток',0,14,'px'],['hue','Тон поля',0,360,'deg']];
+const base=()=>({...Object.fromEntries(KEYS.map((k,i)=>[k,PRESETS['Поле'][i]])),sh:3,r:5,hue:0});
+let th=base();try{Object.assign(th,JSON.parse(localStorage.getItem('theme')))}catch{}
+function apply(){
+ for(const k of KEYS)document.documentElement.style.setProperty('--'+k,th[k]);
+ for(const [k,,,,u] of RANGES)document.documentElement.style.setProperty('--'+k,th[k]+u);
+ try{localStorage.setItem('theme',JSON.stringify(th))}catch{}
+}
+function controls(){
+ $('opts').replaceChildren(...[...KEYS.map((k,i)=>[k,LABELS[i]]),...RANGES].map(([k,name,min,max])=>{
+  const l=document.createElement('label'),i=document.createElement('input');
+  i.type=max?'range':'color';if(max){i.min=min;i.max=max}i.value=th[k];
+  i.oninput=()=>{th[k]=i.value;apply()};l.append(name,i);return l}));
+}
+$('presets').replaceChildren(...Object.entries(PRESETS).map(([name,c])=>{
+ const b=document.createElement('button');b.textContent=name;
+ b.onclick=()=>{KEYS.forEach((k,i)=>th[k]=c[i]);apply();controls()};return b}));
+apply();
+$('theme').onclick=()=>{controls();show('set')};
+$('look').onclick=hideOver;
+$('retry').onclick=()=>{hideOver();send('new',{level:g.level})};
+$('uid').onclick=()=>navigator.clipboard?.writeText($('uid').dataset.id).then(()=>{$('uid').textContent='ID скопирован'}).catch(()=>{});
 send('state').then(()=>show('menu'));
 </script></body></html>
