@@ -154,7 +154,7 @@ async def api(req):
                             await save(uid, name, g)
                         except Exception:
                             log.exception("Результат не сохранён")
-        return web.json_response({"game": view(g)})
+        return web.json_response({"game": view(g), "id": uid})
     except (KeyError, ValueError, TypeError):
         return web.json_response({"error": "Неверный запрос"}, status=400)
     except Exception:
@@ -187,7 +187,8 @@ async def poll():
                         button = {"text": "Играть", "web_app": {"url": link(msg["from"])}}
                         try:
                             await call(s, "sendMessage", chat_id=msg["chat"]["id"],
-                                       text="💣 Сапёр. Открой поле и не подорвись.",
+                                       text=f"💣 Сапёр. Открой поле и не подорвись.\n\n🆔 Твой ID: <code>{msg['from']['id']}</code>",
+                                       parse_mode="HTML",
                                        reply_markup={"inline_keyboard": [[button]]})
                         except RuntimeError as e:
                             log.warning("%s", e)
