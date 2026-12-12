@@ -1,0 +1,92 @@
+<!doctype html><html lang="ru"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
+<title>Стрелялка</title><script src="https://telegram.org/js/telegram-web-app.js"></script>
+<style>
+*{box-sizing:border-box;margin:0;user-select:none;-webkit-tap-highlight-color:transparent}
+body{background:#10141c;color:#eef;font:15px system-ui;text-align:center}
+#lobby{max-width:420px;margin:auto;padding:16px}
+button,select,input[type=text]{min-height:44px;border:0;border-radius:10px;background:#27324a;color:#fff;font:600 15px system-ui;padding:8px 14px;width:100%;margin-top:8px}
+button:active{filter:brightness(1.5)}
+#game{position:fixed;inset:0;touch-action:none;background:#10141c}
+canvas{position:absolute;inset:0;margin:auto}
+#hud{position:absolute;top:4px;left:0;right:0;pointer-events:none;text-shadow:0 1px 3px #000}
+.ctl{position:absolute;translate:-50% -50%;border-radius:50%;background:#fff3;border:2px solid #fff8;touch-action:none;display:grid;place-items:center}
+.ctl i{position:absolute;width:40%;height:40%;border-radius:50%;background:#fffa;pointer-events:none}
+.top{position:absolute;top:36px;width:auto;margin:0}
+#edit{position:absolute;bottom:0;left:25%;right:25%;background:#000c;padding:8px;border-radius:12px}
+#edit input{width:100%}
+[hidden]{display:none!important}
+</style></head><body>
+<div id="lobby"><h1>🔫 Стрелялка 1 на 1</h1>
+<select id="rounds"><option value="1">До 1 победы</option><option value="3" selected>До 3 побед</option><option value="5">До 5 побед</option><option value="10">До 10 побед</option></select>
+<select id="hp"><option value="60">60 HP</option><option value="100" selected>100 HP</option><option value="200">200 HP</option></select>
+<select id="clip"><option value="6">6 патронов</option><option value="12" selected>12 патронов</option><option value="30">30 патронов</option></select>
+<select id="map"><option value="0">Карта «Коридоры»</option><option value="1">Карта «Крест»</option></select>
+<button id="create">Создать игру</button>
+<input type="text" id="code" inputmode="numeric" maxlength="4" placeholder="Код от друга"><button id="join">Войти по коду</button>
+<button id="layout">⚙️ Раскладка кнопок</button></div>
+<div id="game" hidden><canvas id="cv" width="800" height="450"></canvas><div id="hud"></div>
+<div class="ctl" id="move"><i></i></div><div class="ctl" id="aim"><i></i></div><div class="ctl" id="reload">⟳</div>
+<button class="top" id="exit" style="left:8px">Выйти</button><button class="top" id="wh" style="right:8px" hidden></button>
+<div id="edit" hidden>Перетаскивай кнопки<br>Размер<input type="range" id="size" min="60" max="180">Прозрачность<input type="range" id="alpha" min="20" max="100"><button id="reset">Сбросить</button><button id="done">Готово</button></div></div>
+<script>
+const tg=window.Telegram?.WebApp,$=id=>document.getElementById(id),cv=$('cv'),g=cv.getContext('2d');
+tg?.ready();tg?.expand();
+if(tg?.isVersionAtLeast('7.7'))tg.disableVerticalSwipes();
+const DEF={move:[14,74],aim:[86,74],reload:[72,54],size:120,alpha:70};
+let L=structuredClone(DEF);try{Object.assign(L,JSON.parse(localStorage.getItem('layout')))}catch{}
+let ws,S=null,editing=false,playing=false,input=[0,0,0,0],rel=false,last='',gone='';
+const save=()=>{try{localStorage.setItem('layout',JSON.stringify(L))}catch{}};
+function place(){
+ for(const k of ['move','aim','reload']){const e=$(k),s=k==='reload'?L.size*.6:L.size;e.style.cssText=`left:${L[k][0]}%;top:${L[k][1]}%;width:${s}px;height:${s}px;opacity:${L.alpha/100}`}
+ $('size').value=L.size;$('alpha').value=L.alpha;
+ const f=Math.min(innerWidth/800,innerHeight/450);cv.style.width=800*f+'px';cv.style.height=450*f+'px';
+}
+addEventListener('resize',place);
+function screen(game){$('game').hidden=!game;$('lobby').hidden=game;place()}
+const out=m=>{if(ws?.readyState===1)ws.send(JSON.stringify(m))};
+function connect(){
+ ws=new WebSocket(location.origin.replace('http','ws')+'/ws');
+ ws.onopen=()=>{out({init:tg?.initData||'',link:location.search});out({t:'resume'})};
+ ws.onmessage=e=>{const d=JSON.parse(e.data);
+  if(d.t==='err')return alert(d.text);
+  if(d.t==='end'){playing=false;screen(false);return alert('Соперник вышел')}
+  if(d.code===gone)return;S=d;if(!playing){playing=true;editing=false;$('edit').hidden=true;screen(true)}draw()};
+ ws.onclose=()=>setTimeout(connect,1500);
+}
+function draw(){
+ g.fillStyle='#1b2333';g.fillRect(0,0,800,450);
+ g.fillStyle='#5b6b8c';for(const w of S.walls)g.fillRect(...w);
+ $('wh').hidden=!S.admin;$('wh').textContent=S.wh?'👁 Сквозь стены: вкл':'👁 Сквозь стены: выкл';
+ if(S.waiting){$('hud').textContent=`Код комнаты: ${S.code}. Ждём друга (до ${S.rounds} побед)`;return}
+ const man=(p,c)=>{g.fillStyle=c;g.beginPath();g.arc(p.x,p.y,14,0,7);g.fill();g.strokeStyle='#fff';g.lineWidth=5;g.beginPath();g.moveTo(p.x,p.y);g.lineTo(p.x+Math.cos(p.a)*24,p.y+Math.sin(p.a)*24);g.stroke();g.fillStyle='#000';g.fillRect(p.x-18,p.y-26,36,5);g.fillStyle='#4f8';g.fillRect(p.x-18,p.y-26,36*p.hp/S.maxhp,5)};
+ man(S.me,'#3d8bff');if(S.foe)man(S.foe,'#ff4d5e');
+ g.fillStyle='#ffd23f';for(const [x,y] of S.bullets){g.beginPath();g.arc(x,y,3,0,7);g.fill()}
+ $('hud').textContent=S.winner!==null?(S.winner?'🏆 Ты победил! ':'💀 Ты проиграл ')+S.score.join(':'):
+  `${S.score.join(' : ')}   ❤ ${S.me.hp}   ${S.me.reload>0?'Перезарядка…':'🔸 '+S.me.ammo}${S.offline?'   Соперник отключился':S.pause?'   Новый раунд…':''}`;
+}
+for(const id of ['move','aim','reload']){
+ const e=$(id);let p=null;
+ const set=ev=>{
+  if(editing){L[id]=[Math.max(5,Math.min(95,ev.clientX/innerWidth*100)),Math.max(10,Math.min(90,ev.clientY/innerHeight*100))];return place()}
+  if(id==='reload'){rel=true;return}
+  const r=e.getBoundingClientRect();let x=(ev.clientX-r.x)/r.width*2-1,y=(ev.clientY-r.y)/r.height*2-1;
+  const n=Math.max(1,Math.hypot(x,y));x/=n;y/=n;input.splice(id==='move'?0:2,2,x,y);
+  e.firstChild.style.translate=`${x*r.width*.35}px ${y*r.height*.35}px`;
+ };
+ const up=ev=>{if(ev.pointerId!==p)return;p=null;if(editing)return save();if(id==='reload')rel=false;else{input.splice(id==='move'?0:2,2,0,0);e.firstChild.style.translate=''}};
+ e.onpointerdown=ev=>{if(p!==null)return;p=ev.pointerId;e.setPointerCapture(p);set(ev)};
+ e.onpointermove=ev=>{if(ev.pointerId===p)set(ev)};
+ e.onpointerup=e.onpointercancel=e.onlostpointercapture=up;
+}
+setInterval(()=>{if(!playing)return;const m=JSON.stringify({t:'in',v:input.map(v=>+v.toFixed(2)),r:rel});if(m!==last&&ws.readyState===1){ws.send(m);last=m}},33);
+$('create').onclick=()=>out({t:'create',rounds:+$('rounds').value,hp:+$('hp').value,clip:+$('clip').value,map:+$('map').value});
+$('join').onclick=()=>out({t:'join',code:$('code').value.trim()});
+$('exit').onclick=()=>{out({t:'leave'});gone=S?.code;playing=false;screen(false)};
+$('wh').onclick=()=>out({t:'wh',on:!S.wh});
+$('layout').onclick=()=>{editing=true;screen(true);$('edit').hidden=false;$('hud').textContent='';g.clearRect(0,0,800,450)};
+$('done').onclick=()=>{editing=false;$('edit').hidden=true;save();screen(false)};
+$('reset').onclick=()=>{L=structuredClone(DEF);save();place()};
+$('size').oninput=e=>{L.size=+e.target.value;place()};$('alpha').oninput=e=>{L.alpha=+e.target.value;place()};
+connect();
+</script></body></html>
