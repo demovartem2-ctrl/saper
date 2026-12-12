@@ -4,6 +4,7 @@ from urllib.parse import parse_qsl, urlencode
 import aiohttp
 from aiohttp import web
 import rooms
+import shooter
 
 TOKEN = os.environ["BOT_TOKEN"]
 API = os.getenv("API_BASE", "https://api.telegram.org/bot").rstrip("/")
@@ -192,11 +193,12 @@ async def poll():
                     if msg and msg["chat"]["type"] == "private":
                         button = {"text": "💣 Сапёр", "web_app": {"url": link(msg["from"])}}
                         chess_button = {"text": "♞ Шахматы", "web_app": {"url": link(msg["from"], "/chess")}}
+                        shooter_button = {"text": "🔫 Стрелялка", "web_app": {"url": link(msg["from"], "/shooter")}}
                         try:
                             await call(s, "sendMessage", chat_id=msg["chat"]["id"],
-                                       text=f"🎮 Выбирай игру: сапёр или шахматы с другом.\n\n🆔 Твой ID: <code>{msg['from']['id']}</code>",
+                                       text=f"🎮 Выбирай игру: сапёр, шахматы или стрелялка.\n\n🆔 Твой ID: <code>{msg['from']['id']}</code>",
                                        parse_mode="HTML",
-                                       reply_markup={"inline_keyboard": [[button], [chess_button]]})
+                                       reply_markup={"inline_keyboard": [[button], [chess_button], [shooter_button]]})
                         except RuntimeError as e:
                             log.warning("%s", e)
                         try:
@@ -232,7 +234,12 @@ async def index(_):
 async def chess_page(_):
     return web.FileResponse(Path(__file__).with_name("chess.html"), headers={"Cache-Control": "no-cache"})
 
+async def shooter_page(_):
+    return web.FileResponse(Path(__file__).with_name("shooter.html"), headers={"Cache-Control": "no-cache"})
+
 app = web.Application()
+app.add_routes([web.get("/shooter", shooter_page), web.get("/ws", shooter.handler(
+    lambda d: auth(d.get("init", "")) or auth_link(d.get("link", ""))))])
 app.add_routes([web.get("/", index), web.get("/chess", chess_page), web.post("/api/{act}", api)])
 app.cleanup_ctx.append(lifecycle)
 if __name__ == "__main__":
