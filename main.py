@@ -238,8 +238,11 @@ async def shooter_page(_):
     return web.FileResponse(Path(__file__).with_name("shooter.html"), headers={"Cache-Control": "no-cache"})
 
 app = web.Application()
-app.add_routes([web.get("/shooter", shooter_page), web.get("/ws", shooter.handler(
-    lambda d: auth(d.get("init", "")) or auth_link(d.get("link", ""))))])
+def player_auth(d):
+    return auth(d.get("init", "")) or auth_link(d.get("link", ""))
+
+app.add_routes([web.get("/shooter", shooter_page), web.get("/ws", shooter.handler(player_auth)),
+                web.post("/poll", shooter.poller(player_auth))])
 app.add_routes([web.get("/", index), web.get("/chess", chess_page), web.post("/api/{act}", api)])
 app.cleanup_ctx.append(lifecycle)
 if __name__ == "__main__":
