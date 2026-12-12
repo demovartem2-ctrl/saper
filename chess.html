@@ -1,0 +1,87 @@
+<!doctype html><html lang="ru"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
+<title>Шахматы</title><script src="https://telegram.org/js/telegram-web-app.js"></script>
+<style>
+:root{--bg:#18251c;--panel:#243528;--grass:#86a95a;--sand:#e4d5ad;--flag:#ff6a2b;--text:#f3efdf}
+*{box-sizing:border-box;margin:0;-webkit-tap-highlight-color:transparent;user-select:none}
+body{background:var(--bg);color:var(--text);font:16px system-ui,sans-serif;padding:16px;max-width:min(520px,100vh - 180px);min-width:320px;margin:auto;text-align:center}
+h1{font-size:40px;margin:24px 0}
+button,input{width:100%;min-height:50px;border:0;border-radius:12px;background:var(--panel);color:var(--text);font:600 16px system-ui;margin-top:10px;text-align:center;touch-action:manipulation}
+button:active{transform:scale(.96);filter:brightness(1.3)}
+#board{display:grid;grid-template-columns:repeat(8,1fr);margin:10px 0;border-radius:8px;overflow:hidden}
+.c{aspect-ratio:1;position:relative;display:grid;place-items:center;font-size:min(10vw,48px,7vh);line-height:1;background:var(--sand);touch-action:manipulation}
+.d{background:var(--grass)}.last{box-shadow:inset 0 0 0 99px #ffd40055}.sel{box-shadow:inset 0 0 0 4px var(--flag)}.chk{background:#e53935}
+.go::after{content:"";position:absolute;width:30%;height:30%;border-radius:50%;background:#0005}
+.w{color:#fff;text-shadow:0 0 2px #000,0 1px 3px #000}.b{color:#111;text-shadow:0 0 2px #fff8}
+#promo{display:flex;gap:8px;font-size:30px}#code{font:800 44px monospace;letter-spacing:6px;margin:16px;user-select:text}
+[hidden]{display:none!important}
+</style></head><body>
+<div id="lobby" hidden><h1>♞ Шахматы</h1><p>Играть с ботом</p><button data-bot="easy">🤖 Лёгкий</button><button data-bot="mid">🤖 Средний</button><button data-bot="hard">🤖 Сложный</button><p style="margin-top:24px">Играть с другом</p><button id="create">Создать игру с другом</button>
+<input id="input" inputmode="numeric" maxlength="6" placeholder="Код от друга"><button id="join">Войти по коду</button></div>
+<div id="wait" hidden><p>Отправь другу этот код. Он открывает «Шахматы» в боте и вводит его.</p><div id="code"></div><button id="copy">Скопировать код</button><button id="cancel">Отмена</button></div>
+<div id="game" hidden><p id="top"></p><div id="board"></div><p id="bottom"></p><p id="status"></p><div id="promo" hidden></div><button id="leave"></button></div>
+<script>
+const tg=window.Telegram?.WebApp,$=id=>document.getElementById(id);
+const G={k:'♚',q:'♛',r:'♜',b:'♝',n:'♞',p:'♟'};
+let room=null,sel=null,queue=Promise.resolve(),pending=0,armed=0;
+tg?.ready();tg?.expand();
+if(tg?.isVersionAtLeast('7.7'))tg.disableVerticalSwipes();
+try{const t=JSON.parse(localStorage.getItem('theme'));for(const k of ['bg','panel','grass','sand','flag','text'])if(t?.[k])document.documentElement.style.setProperty('--'+k,t[k])}catch{}
+const alertMsg=t=>tg?.isVersionAtLeast('6.2')?tg.showAlert(t):alert(t);
+
+function send(act,data={},quiet){
+ pending++;
+ return queue=queue.then(async()=>{
+  const c=new AbortController(),t=setTimeout(()=>c.abort(),20000);
+  try{
+   const r=await fetch('/api/chess_'+act,{method:'POST',headers:{'Content-Type':'application/json'},signal:c.signal,body:JSON.stringify({init:tg?.initData||'',link:location.search,code:room?.code,...data})});
+   const j=await r.json();
+   if(!r.ok)throw Error(j.error);
+   const n=j.room,changed=n?.code!==room?.code||n?.v!==room?.v||!!n?.over!==!!room?.over;
+   room=n;
+   if(changed){sel=null;$('promo').hidden=true;draw()}
+  }catch(e){if(!quiet)alertMsg(e.name==='Error'?e.message:'Нет связи, попробуй ещё раз')}
+  finally{clearTimeout(t);pending--}
+ });
+}
+function draw(){
+ $('lobby').hidden=!!room;$('wait').hidden=!room?.waiting;$('game').hidden=!room||room.waiting;
+ if(!room)return;
+ if(room.waiting){$('code').textContent=room.code;return}
+ const {you,turn,over,names}=room,map={};
+ room.fen.split('/').forEach((row,y)=>{let x=0;for(const ch of row){if(+ch)x+=+ch;else map['abcdefgh'[x++]+(8-y)]=ch}});
+ const cells=[];
+ for(let i=0;i<64;i++){
+  const k=you?63-i:i,x=k%8,y=k>>3,s='abcdefgh'[x]+(8-y),p=map[s],d=document.createElement('div');
+  d.className='c'+((x+y)%2?' d':'');
+  if(room.last.includes(s))d.classList.add('last');
+  if(sel===s)d.classList.add('sel');
+  if(sel&&room.legal.some(m=>m.startsWith(sel+s)))d.classList.add('go');
+  if(p){const f=document.createElement('span');f.textContent=G[p.toLowerCase()]+'\uFE0E';f.className=p===p.toUpperCase()?'w':'b';d.append(f);
+   if(room.check&&p===(turn?'k':'K'))d.classList.add('chk')}
+  d.onclick=()=>tap(s);cells.push(d);
+ }
+ $('board').replaceChildren(...cells);
+ const label=c=>`${c?'⚫':'⚪'} ${names[c]}${c===you?' (ты)':''}`;
+ $('top').textContent=label(1-you);$('bottom').textContent=label(you);
+ $('status').textContent=over?(over.winner===null?'🤝 Ничья':`${over.winner===you?'🏆 Ты победил':'💀 Ты проиграл'}: ${over.why}`):(turn===you?'Твой ход':names[turn]==='🤖 Бот'?'Бот думает…':'Ходит соперник')+(room.check?'. Шах!':'');
+ armed=0;$('leave').textContent=over?'В меню':'Сдаться';
+}
+function tap(s){
+ $('promo').hidden=true;
+ const moves=sel?room.legal.filter(m=>m.startsWith(sel+s)):[];
+ if(!moves.length){sel=room.legal.some(m=>m.startsWith(s))&&sel!==s?s:null;return draw()}
+ const go=m=>{sel=null;room.legal=[];$('promo').hidden=true;draw();send('move',{move:m})};
+ if(moves.length===1)return go(moves[0]);
+ $('promo').replaceChildren(...moves.map(m=>{const b=document.createElement('button');b.textContent=G[m[4]]+'\uFE0E';b.onclick=()=>go(m);return b}));
+ $('promo').hidden=false;
+}
+for(const b of document.querySelectorAll('[data-bot]'))b.onclick=()=>send('create',{level:b.dataset.bot});
+$('create').onclick=()=>send('create');
+$('join').onclick=()=>send('join',{code:$('input').value});
+$('copy').onclick=()=>navigator.clipboard?.writeText(room.code).then(()=>{$('copy').textContent='Скопировано'}).catch(()=>{});
+$('cancel').onclick=()=>send('leave');
+$('leave').onclick=()=>{if(!room.over&&!armed){armed=1;$('leave').textContent='Точно сдаться? Нажми ещё раз';return}send('leave')};
+send('state').then(()=>draw());
+setInterval(()=>{if(room&&!room.over&&!pending&&!document.hidden)send('state',{},true)},1200);
+</script></body></html>
